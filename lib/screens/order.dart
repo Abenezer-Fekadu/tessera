@@ -13,14 +13,29 @@ const _why = {
   'lost': ('The tag moved away', 'Hold it still until the phone says it is done.'),
   'unsupported': ('This card takes no messages', 'Bank, travel and access cards cannot be written. You can still give them a job.'),
   'verify': ('It did not stick', 'The tag says something else than what was written. Try again, or take another one.'),
+  'other': ('That is another card', 'Hold the one that you chose. Nothing was changed on this one.'),
+  'closed': ('The card does not allow it', 'Whoever issued it kept its memory for themselves. You can still give it a job.'),
   'nolock': ('It cannot be locked', 'This tag has no lock, and it was not locked.'),
 };
 
 /// Waits for a tag, does [order] to it and says how it went. Gives back how many tags worked.
-Future<int> orderSheet(BuildContext context, {required String title, required String done, Uint8List? bytes, bool lock = false, bool again = false}) async =>
+Future<int> orderSheet(
+  BuildContext context, {
+  required String title,
+  required String done,
+  Uint8List? bytes,
+  bool lock = false,
+  bool again = false,
+  String? only,
+  bool area = false,
+}) async =>
     await sheet<int>(
       context,
-      (_) => _Order(title: title, done: done, order: {'op': bytes == null ? 'lock' : 'write', 'bytes': bytes, 'lock': lock, 'again': again}),
+      (_) => _Order(
+        title: title,
+        done: done,
+        order: {'op': bytes == null ? 'lock' : 'write', 'bytes': bytes, 'lock': lock, 'again': again, 'only': only, 'area': area},
+      ),
     ) ??
     0;
 

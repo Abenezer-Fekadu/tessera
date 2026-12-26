@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
 import android.net.Uri
 import android.nfc.NfcAdapter
 import android.nfc.Tag
@@ -18,6 +19,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
+import androidx.core.content.pm.PackageInfoCompat
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
@@ -117,7 +119,7 @@ class Bridge(private val activity: Activity, messenger: BinaryMessenger) : Metho
         if (todo != null && !outside) {
             tell("touch", null)
             val done = if (todo["op"] == "lock") TagWriter.lock(tag)
-            else TagWriter.write(tag, todo["bytes"] as ByteArray, todo["lock"] == true)
+            else TagWriter.write(tag, todo["bytes"] as ByteArray, todo["lock"] == true, todo["only"] as? String, todo["area"] == true)
             if (done["ok"] == true && todo["again"] != true) order = null
             tell("written", done + ("id" to tag.id.hex()))
         } else {
@@ -125,6 +127,8 @@ class Bridge(private val activity: Activity, messenger: BinaryMessenger) : Metho
             tell("card", CardReader(tag, deep, salt()).read() + ("outside" to outside))
         }
     }
+
+    fun installed(how: String) = tell("installed", how)
 
     fun shared() = tell("shared", null)
 
@@ -151,11 +155,16 @@ class Bridge(private val activity: Activity, messenger: BinaryMessenger) : Metho
         when (call.method) {
             "ready" -> {
                 ready = true
+                val me = activity.packageManager.getPackageInfo(activity.packageName, 0)
                 result.success(mapOf(
                     "dir" to activity.filesDir.path,
                     "state" to state(),
                     "share" to activity.packageManager.hasSystemFeature(PackageManager.FEATURE_NFC_HOST_CARD_EMULATION),
-                    "version" to activity.packageManager.getPackageInfo(activity.packageName, 0).versionName,
+                    "version" to me.versionName,
+                    "cache" to activity.cacheDir.path,
+                    "build" to PackageInfoCompat.getLongVersionCode(me).toInt(),
+                    "installed" to me.firstInstallTime,
+                    "updated" to me.lastUpdateTime,
                     "sdk" to Build.VERSION.SDK_INT,
                 ))
                 waiting.forEach { channel.invokeMethod(it.first, it.second) }
@@ -179,6 +188,14 @@ class Bridge(private val activity: Activity, messenger: BinaryMessenger) : Metho
             "nfcSettings" -> { open(Settings.ACTION_NFC_SETTINGS) || open(Settings.ACTION_WIRELESS_SETTINGS); result.success(null) }
             "leave" -> result.success(activity.moveTaskToBack(true))
             "act" -> result.success(actions.run(call.argument("type")!!, call.argument("with") ?: emptyMap()))
+            "wifi" -> result.success(activity.getSystemService(ConnectivityManager::class.java)?.let { it.activeNetwork != null && !it.isActiveNetworkMetered } == true)
+            // Installing ends the app. Not while someone is choosing a file for it.
+            "install" -> if (file != null && call.argument<Boolean>("quietly") == true) result.success("busy") else Thread {
+                val wrong = runCatching {
+                    Installer.install(activity, call.argument("path")!!, call.argument("sha") ?: "", call.argument<Boolean>("quietly") == true)
+                }.getOrElse { it.message ?: "Android did not install it" }
+                main.post { result.success(wrong) }
+            }.start()
             "apps" -> Thread { val apps = actions.apps(); main.post { result.success(apps) } }.start()
             "send" -> {
                 val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, call.arguments<String>())

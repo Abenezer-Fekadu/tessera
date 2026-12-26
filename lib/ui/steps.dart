@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart' hide Step;
 
 import '../core/model.dart';
+import '../core/ndef.dart';
 import 'parts.dart';
 
 /// A thing to fill in. [options] makes it a choice, otherwise it is text.
@@ -24,6 +25,7 @@ class StepKind {
 
   bool ready(Map<String, dynamic> w) => switch (type) {
     'app' => '${w['package'] ?? ''}'.isNotEmpty,
+    'chat' => chatAddress('${w['app']}', '${w['to'] ?? ''}', '') != null,
     _ => fields.every((f) => !f.needed || '${w[f.key] ?? ''}'.trim().isNotEmpty),
   };
 }
@@ -35,6 +37,8 @@ String _to(Map w, String on, String off, String toggle) => switch (w['to']) {
   _ => toggle,
 };
 
+const chatApps = [('telegram', 'Telegram'), ('whatsapp', 'WhatsApp')];
+
 final stepKinds = <StepKind>[
   StepKind(
     'clock',
@@ -42,6 +46,42 @@ final stepKinds = <StepKind>[
     Icons.timelapse_rounded,
     (_) => 'Start or stop the clock',
     about: 'The first touch starts it, the next one stops it. The hours add up on the card.',
+  ),
+  StepKind(
+    'count',
+    'Count',
+    Icons.exposure_plus_1_rounded,
+    (_) => 'Count one more',
+    about: 'Medicine, water, training, visits. The card keeps when each one was.',
+  ),
+  StepKind(
+    'show',
+    'Show a note',
+    Icons.sticky_note_2_rounded,
+    (w) => 'Show “${w['text']}”',
+    about: 'Large on the screen until you close it. A member number, an account number, a list for the way out.',
+    fields: const [Field('text', 'Note', needed: true, lines: 3)],
+  ),
+  StepKind(
+    'say',
+    'Say something',
+    Icons.record_voice_over_rounded,
+    (w) => 'Say “${w['text']}”',
+    about: 'Read aloud. {time}, {count} and {card} become the time, how often it was counted today, and the name of the card.',
+    fields: const [Field('text', 'Text', hint: 'It is {time}. Take your keys.', needed: true, lines: 2)],
+  ),
+  StepKind(
+    'chat',
+    'Open a chat',
+    Icons.forum_rounded,
+    (w) => 'Chat with ${w['to']}',
+    start: const {'app': 'telegram'},
+    about: 'Opens the conversation, with the message ready. You send it. A number needs its country in front, such as +251.',
+    fields: const [
+      Field('app', 'App', options: chatApps),
+      Field('to', 'Name or number', hint: '+251 91 123 4567', needed: true),
+      Field('text', 'Message', lines: 2),
+    ],
   ),
   StepKind('app', 'Open an app', Icons.apps_rounded, (w) => 'Open ${w['name'] ?? 'an app'}'),
   StepKind(
@@ -120,7 +160,7 @@ final stepKinds = <StepKind>[
     'Call',
     Icons.call_rounded,
     (w) => 'Dial ${w['number']}',
-    about: 'Puts the number in the dialler. You start the call.',
+    about: 'Puts the number in the dialler. You start the call. Codes such as *889# work too.',
     fields: const [Field('number', 'Number', keyboard: TextInputType.phone, needed: true)],
   ),
   StepKind(
@@ -183,6 +223,10 @@ final stepKinds = <StepKind>[
           'bluetooth' => 'Bluetooth settings',
           'display' => 'display settings',
           'battery' => 'battery use',
+          'nfc' => 'NFC settings',
+          'mobile' => 'mobile network settings',
+          'airplane' => 'airplane mode settings',
+          'sound' => 'sound settings',
           _ => 'location settings',
         }}',
     start: const {'page': 'wifi'},
@@ -190,7 +234,17 @@ final stepKinds = <StepKind>[
       Field(
         'page',
         'Page',
-        options: [('wifi', 'Internet'), ('bluetooth', 'Bluetooth'), ('display', 'Display'), ('battery', 'Battery'), ('location', 'Location')],
+        options: [
+          ('wifi', 'Internet'),
+          ('bluetooth', 'Bluetooth'),
+          ('display', 'Display'),
+          ('battery', 'Battery'),
+          ('location', 'Location'),
+          ('nfc', 'NFC'),
+          ('mobile', 'Mobile network'),
+          ('airplane', 'Airplane mode'),
+          ('sound', 'Sound'),
+        ],
       ),
     ],
   ),
@@ -212,5 +266,6 @@ const itemIcons = {
   'message': Icons.sms_rounded,
   'map': Icons.near_me_rounded,
   'app': Icons.apps_rounded,
+  'chat': Icons.forum_rounded,
   'other': Icons.data_object_rounded,
 };

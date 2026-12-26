@@ -56,9 +56,14 @@ class SavedCard {
     this.turn = 0,
     List<Shift>? shifts,
     List<(DateTime, int)>? balances,
+    List<DateTime>? counts,
+    this.bank,
+    this.bankCode = '',
+    this.bankApp,
   }) : job = job ?? [],
        shifts = shifts ?? [],
-       balances = balances ?? [];
+       balances = balances ?? [],
+       counts = counts ?? [];
 
   factory SavedCard.fromJson(Map<String, dynamic> j) => SavedCard(
     key: j['key'] as String,
@@ -76,6 +81,10 @@ class SavedCard {
     turn: j['turn'] as int? ?? 0,
     shifts: [for (final s in j['shifts'] as List? ?? const []) Shift.fromJson(s as List)],
     balances: [for (final b in j['balances'] as List? ?? const []) (_time((b as List)[0]), b[1] as int)],
+    bank: j['bank'] as String?,
+    bankCode: j['bankCode'] as String? ?? '',
+    bankApp: j['bankApp'] as Map<String, dynamic>?,
+    counts: [for (final c in j['counts'] as List? ?? const []) _time(c)],
   );
 
   final String key;
@@ -100,16 +109,28 @@ class SavedCard {
   List<Shift> shifts;
   List<(DateTime, int)> balances;
 
+  /// Each time that it was counted.
+  List<DateTime> counts;
+
+  /// Which bank it is from, the code of its menu, and its app as package and name.
+  String? bank;
+  String bankCode;
+  Map<String, dynamic>? bankApp;
+
   bool get alternates => job.any((s) => s.turn != 0);
 
   Map<String, dynamic> toJson() => {
     'key': key, 'name': name, 'read': read.toJson(), 'added': added.millisecondsSinceEpoch, 'palette': palette, 'shuffle': shuffle, 'note': note, //
     'pinned': pinned, 'touches': touches, 'expires': expires?.millisecondsSinceEpoch, 'job': [for (final s in job) s.toJson()], 'leave': leave, 'turn': turn,
     'shifts': [for (final s in shifts) s.toJson()],
+    if (bank != null) 'bank': bank, if (bankCode.isNotEmpty) 'bankCode': bankCode, if (bankApp != null) 'bankApp': bankApp,
+    'counts': [for (final c in counts) c.millisecondsSinceEpoch],
     'balances': [
       for (final (t, b) in balances) [t.millisecondsSinceEpoch, b],
     ],
   };
+
+  int countedOn(DateTime day) => counts.where((c) => c.year == day.year && c.month == day.month && c.day == day.day).length;
 
   Duration worked(DateTime from, DateTime to, DateTime now) {
     var sum = Duration.zero;
@@ -147,7 +168,10 @@ class Settings {
     ..openLinks = j['openLinks'] == true
     ..askFirst = j['askFirst'] == true
     ..history = j['history'] != false
-    ..hide = j['hide'] == true;
+    ..hide = j['hide'] == true
+    ..seek = j['seek'] != false
+    ..autoUpdate = j['autoUpdate'] != false
+    ..looked = j['looked'] == null ? null : _time(j['looked']);
 
   /// system, light, dark or black.
   String look = 'system';
@@ -162,6 +186,11 @@ class Settings {
   bool history = true;
   bool hide = false;
 
+  /// Looks for a new version once a day.
+  bool seek = true;
+  bool autoUpdate = true;
+  DateTime? looked;
+
   Map<String, dynamic> toJson() => {
     'look': look,
     'accent': accent,
@@ -174,5 +203,8 @@ class Settings {
     'askFirst': askFirst,
     'history': history,
     'hide': hide,
+    'seek': seek,
+    'autoUpdate': autoUpdate,
+    'looked': looked?.millisecondsSinceEpoch,
   };
 }

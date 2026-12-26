@@ -7,11 +7,13 @@ import '../core/card.dart';
 import '../core/model.dart';
 import '../core/ndef.dart';
 import '../core/purse.dart';
+import '../ui/bank.dart';
 import '../ui/mosaic.dart';
 import '../ui/parts.dart';
 import '../ui/steps.dart';
 import '../ui/theme.dart';
 import 'job.dart';
+import 'make.dart';
 import 'order.dart';
 import 'run.dart';
 
@@ -121,6 +123,9 @@ class _CardPageState extends State<CardPage> with TickerProviderStateMixin {
             }
           }),
         ],
+        // For a sticker on a card that has no radio of its own.
+        if (card != null && card.bank == null && read.kind != Kind.bank)
+          row(Icons.account_balance_rounded, 'Use it for a bank', () => chooseBank(context, card)),
         if (card != null)
           row(Icons.delete_rounded, 'Remove from my cards', tint: Tones.of(context).bad, () {
             app.forget(card);
@@ -210,6 +215,7 @@ class _CardPageState extends State<CardPage> with TickerProviderStateMixin {
             order: n++,
             child: _Job(card: card),
           ),
+        if (card != null && (read.kind == Kind.bank || card.bank != null)) ...[const Heading('Its bank'), Rise(order: n++, child: BankPanel(card))],
         if (!read.unique) ...[
           const SizedBox(height: 12),
           _Note(
@@ -230,6 +236,13 @@ class _CardPageState extends State<CardPage> with TickerProviderStateMixin {
               child: _Trips(trips: purse.trips, all: _all, onAll: () => setState(() => _all = true)),
             ),
           ],
+        ],
+        if (card != null && (card.counts.isNotEmpty || card.job.any((s) => s.type == 'count'))) ...[
+          const Heading('Counted'),
+          Rise(
+            order: n++,
+            child: _Counts(card: card),
+          ),
         ],
         if (read.items.isNotEmpty) ...[
           const Heading('Written on it'),
@@ -253,6 +266,11 @@ class _CardPageState extends State<CardPage> with TickerProviderStateMixin {
             child: _Hours(card: card),
           ),
         ],
+        const Heading('Its chip'),
+        Rise(
+          order: n++,
+          child: _Chip(read: read),
+        ),
         const Heading('What it is'),
         Rise(
           order: n++,
@@ -545,6 +563,109 @@ class ItemLine extends StatelessWidget {
                 );
               }
             },
+    );
+  }
+}
+
+/// Whether something of one's own can go on the chip, and the way there.
+class _Chip extends StatelessWidget {
+  const _Chip({required this.read});
+  final CardRead read;
+
+  @override
+  Widget build(BuildContext context) {
+    Future<void> put() async {
+      if (read.change == Change.room &&
+          !await sure(
+            context,
+            title: 'Use the free memory?',
+            text:
+                'Tessera adds a small area to the card for your message. What its issuer stored stays as it is. The message can be changed later, but the area itself stays. Only do this with a card that is yours and no longer needed.',
+            yes: 'Go on',
+            danger: false,
+          )) {
+        return;
+      }
+      if (context.mounted) await Navigator.push(context, page<void>(PutPage(read)));
+    }
+
+    final (icon, title, detail) = switch (read.change) {
+      Change.yes => (Icons.edit_rounded, 'Put something of yours on it', 'A page, a Wi-Fi, your contact. It replaces what is written now.'),
+      Change.room => (Icons.edit_rounded, 'Use its free memory', 'The issuer left room that anyone may use. It can work like a tag for any phone.'),
+      Change.locked => (Icons.lock_rounded, 'It was locked', 'What is written on it can be read, and never changed. It can still have a job.'),
+      Change.never when read.kind == Kind.bank => (
+        Icons.lock_rounded,
+        'Only the bank can change it',
+        'The secret that pays never leaves the chip. So no app can rewrite it, copy it, or put it in this phone for an ATM or a shop.',
+      ),
+      Change.never => (
+        Icons.lock_rounded,
+        'Only its issuer can change it',
+        'The chip asks for keys that only they have, also after the card has run out. It can still have a job.',
+      ),
+    };
+    final can = read.change == Change.yes || read.change == Change.room;
+    return Panel(
+      children: [Line(icon: icon, title: title, detail: detail, onTap: can ? put : null)],
+    );
+  }
+}
+
+class _Counts extends StatelessWidget {
+  const _Counts({required this.card});
+  final SavedCard card;
+
+  @override
+  Widget build(BuildContext context) {
+    final app = App.of(context);
+    final text = Theme.of(context).textTheme;
+    final now = app.now();
+    final week = DateTime(now.year, now.month, now.day - 6);
+    Widget sum(String name, int n) => Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(name, style: text.bodySmall),
+          Text('$n', style: text.titleLarge),
+        ],
+      ),
+    );
+    return Panel(
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(18),
+          child: Row(
+            children: [sum('Today', card.countedOn(now)), sum('7 days', card.counts.where((c) => !c.isBefore(week)).length), sum('In all', card.counts.length)],
+          ),
+        ),
+        if (card.counts.isEmpty) const Padding(padding: EdgeInsets.all(18), child: Text('Touch the card to count.')),
+        for (final c in card.counts.reversed.take(5))
+          Line(
+            title: '${day(c, now)}, ${clock(c)}',
+            trailing: Press(
+              label: 'Remove',
+              onTap: () {
+                card.counts.remove(c);
+                app.changed();
+                say(
+                  context,
+                  'Removed',
+                  action: 'Undo',
+                  onAction: () {
+                    card.counts
+                      ..add(c)
+                      ..sort();
+                    app.changed();
+                  },
+                );
+              },
+              child: Padding(
+                padding: const EdgeInsets.all(8),
+                child: Icon(Icons.close_rounded, size: 18, color: Tones.of(context).soft),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }

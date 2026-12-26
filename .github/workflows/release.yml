@@ -71,4 +71,5 @@ jobs:
           flutter build apk --release --target-platform android-arm64,android-arm
           (cd android && ./gradlew :app:testDebugUnitTest)
           cp build/app/outputs/flutter-apk/app-release.apk "tessera-$VERSION.apk"
-          gh release create "v$VERSION" "tessera-$VERSION.apk" --title "Tessera $VERSION" --generate-notes --target "$GITHUB_SHA"
+          awk -v v="## $VERSION" '$0==v{on=1;next} /^## /{on=0} on' CHANGELOG.md > notes.md
+          gh release create "v$VERSION" "tessera-$VERSION.apk" --title "Tessera $VERSION" --notes-file notes.md --target "$GITHUB_SHA"

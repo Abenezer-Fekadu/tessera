@@ -7,7 +7,9 @@ import '../core/model.dart' hide Step;
 import '../ui/mosaic.dart';
 import '../ui/parts.dart';
 import '../ui/theme.dart';
+import '../core/updates.dart';
 import 'card.dart';
+import 'updates.dart';
 
 class TouchTab extends StatefulWidget {
   const TouchTab({super.key});
@@ -66,6 +68,19 @@ class _TouchTabState extends State<TouchTab> with SingleTickerProviderStateMixin
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        if (const {UpdateState.found, UpdateState.ready}.contains(app.updates.state)) ...[
+                          Panel(
+                            children: [
+                              Line(
+                                icon: Icons.system_update_rounded,
+                                title: 'Tessera ${app.updates.next!.version}',
+                                detail: app.updates.state == UpdateState.ready ? 'Ready to install' : 'See what is new',
+                                onTap: () => Navigator.push(context, page<void>(const UpdatesPage())),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 18),
+                        ],
                         AnimatedSwitcher(
                           duration: const Duration(milliseconds: 320),
                           layoutBuilder: (now, before) => Stack(alignment: Alignment.topLeft, children: [...before, ?now]), //
@@ -88,6 +103,16 @@ class _TouchTabState extends State<TouchTab> with SingleTickerProviderStateMixin
                           width: double.infinity,
                           child: Waiting(near: _near, asleep: !on),
                         ),
+                        if (on)
+                          Center(
+                            child: Press(
+                              onTap: () => _help(context),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                                child: Text('Nothing happens?', style: text.labelLarge!.copyWith(color: ink.accent)),
+                              ),
+                            ),
+                          ),
                         if (app.history.isNotEmpty) ...[
                           Heading(
                             'Last touched',
@@ -115,6 +140,35 @@ class _TouchTabState extends State<TouchTab> with SingleTickerProviderStateMixin
     );
   }
 }
+
+Future<void> _help(BuildContext context) => sheet<void>(
+  context,
+  (context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Text('When a card stays silent', style: Theme.of(context).textTheme.headlineSmall),
+      const SizedBox(height: 14),
+      for (final (icon, t) in const [
+        (Icons.touch_app_rounded, 'Slide it slowly over the back of the phone, near the camera first, and hold it still. Take off a thick or metal case.'),
+        (Icons.contactless_rounded, 'A bank card needs the sign with four waves. With only the gold contacts it cannot talk to a phone.'),
+        (Icons.sell_rounded, 'Such a card can still have a job: stick a blank NFC sticker on it, an NTAG213 for example, and touch that.'),
+      ])
+        Padding(
+          padding: const EdgeInsets.only(bottom: 16),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(icon, size: 22, color: Tones.of(context).accent),
+              const SizedBox(width: 14),
+              Expanded(child: Text(t, style: Theme.of(context).textTheme.bodyMedium)),
+            ],
+          ),
+        ),
+      const SizedBox(height: 6),
+      Button('Close', quiet: true, onTap: () => Navigator.pop(context)),
+    ],
+  ),
+);
 
 class TouchLine extends StatelessWidget {
   const TouchLine(this.touch, {super.key});

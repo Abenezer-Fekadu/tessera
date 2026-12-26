@@ -75,7 +75,7 @@ class _RunPageState extends State<RunPage> with SingleTickerProviderStateMixin {
     final good = _result.values.every((r) => r == null);
     feel(context, good ? Feel.done : Feel.wrong);
     setState(() => _over = true);
-    if (!good || _steps.isEmpty || widget.trial) return;
+    if (!good || _steps.isEmpty || widget.trial || _steps.any((s) => s.type == 'show')) return;
     final opened = _steps.any((s) => opening.contains(s.type));
     await Future.delayed(Duration(milliseconds: opened ? 500 : 1300));
     if (!mounted || !(ModalRoute.of(context)?.isCurrent ?? false)) return;
@@ -89,6 +89,9 @@ class _RunPageState extends State<RunPage> with SingleTickerProviderStateMixin {
       final last = widget.card.shifts.last;
       return last.end == null ? 'Started at ${clock(last.start)}' : 'Stopped after ${span(last.length(last.end!))}';
     }
+    if (s.type == 'count' && _result.containsKey(i)) return 'Counted. ${widget.card.countedOn(App.read(context).now())} today';
+    if (s.type == 'say' && _result.containsKey(i)) return 'Said “${Runner.fill('${s.with_['text']}', widget.card, App.read(context).now())}”';
+    if (s.type == 'show') return '${s.with_['text']}';
     return sayStep(s);
   }
 
@@ -131,7 +134,7 @@ class _RunPageState extends State<RunPage> with SingleTickerProviderStateMixin {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(_said(i), style: text.titleMedium),
+                                  Text(_said(i), style: s.type == 'show' ? text.headlineSmall!.copyWith(height: 1.3) : text.titleMedium),
                                   if (_result[i] case final String w) Text(reasons[w] ?? w, style: text.bodySmall!.copyWith(color: ink.bad)),
                                 ],
                               ),

@@ -42,6 +42,19 @@ class TesseraApp extends StatefulWidget {
 
 class _TesseraAppState extends State<TesseraApp> {
   final _top = Top();
+  late final AppLifecycleListener _life;
+
+  @override
+  void initState() {
+    super.initState();
+    _life = AppLifecycleListener(onHide: widget.model.left, onShow: widget.model.dailyUpdate);
+  }
+
+  @override
+  void dispose() {
+    _life.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) => App(

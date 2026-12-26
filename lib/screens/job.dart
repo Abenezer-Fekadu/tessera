@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart' hide Step;
 
+import '../core/card.dart';
 import '../core/model.dart';
 import '../core/ndef.dart';
+import '../ui/bank.dart';
 import '../ui/fields.dart';
 import '../ui/parts.dart';
 import '../ui/steps.dart';
@@ -26,6 +28,14 @@ final _ideas = <(String, String, List<Step> Function())>[
       Step('quiet', {'to': 'on'}, 1),
       Step('timer', {'seconds': 1500, 'label': 'Focus'}, 1),
       Step('quiet', {'to': 'off'}, 2),
+    ],
+  ),
+  (
+    'Medicine or a habit',
+    'Counts, keeps the time, and tells you how often today',
+    () => [
+      Step('count'),
+      Step('say', {'text': 'Number {count} today'}),
     ],
   ),
   (
@@ -107,6 +117,7 @@ class _JobPageState extends State<JobPage> {
   Widget build(BuildContext context) {
     final ink = Tones.of(context);
     final text = Theme.of(context).textTheme;
+    final bank = widget.card.read.kind == Kind.bank || widget.card.bank != null;
     final links = widget.card.read.items.isNotEmpty;
     return Frame(
       children: [
@@ -157,6 +168,23 @@ class _JobPageState extends State<JobPage> {
         else
           Panel(
             children: [
+              if (bank && bankSteps(widget.card).isEmpty)
+                Line(
+                  icon: Icons.account_balance_rounded,
+                  title: 'Its bank',
+                  detail: 'Its menu or its app, by touch',
+                  onTap: () async {
+                    if (await chooseBank(context, widget.card) && mounted) setState(() {});
+                  },
+                ),
+              for (final (name, detail, step) in bankSteps(widget.card))
+                Line(
+                  icon: kindOf(step)!.icon,
+                  title: name,
+                  detail: detail,
+                  trailing: Icon(Icons.add_rounded, color: ink.soft),
+                  onTap: () => _set(() => _job.add(step)),
+                ),
               for (final (name, detail, make) in _ideas)
                 Line(
                   icon: kindOf(make().first)!.icon,

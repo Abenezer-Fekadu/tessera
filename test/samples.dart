@@ -70,3 +70,10 @@ final Map<String, dynamic> suica = {
     },
   ],
 };
+
+/// The same make of card from an issuer that left the free memory open.
+final Map<String, dynamic> openCard = {
+  ...swiss,
+  'id': '04512492b23a81',
+  'desfire': {...swiss['desfire'] as Map<String, dynamic>, 'room': 2272},
+};

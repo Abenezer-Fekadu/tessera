@@ -2,7 +2,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../ui/parts.dart';
 import '../ui/theme.dart';
+import '../core/updates.dart';
 import 'shell.dart';
+import 'updates.dart';
 
 class SettingsTab extends StatelessWidget {
   const SettingsTab({super.key});
@@ -148,6 +150,19 @@ class SettingsTab extends StatelessWidget {
         Panel(
           children: [
             Line(
+              icon: Icons.system_update_rounded,
+              title: 'Updates',
+              detail: updateLine(app),
+              trailing: const {UpdateState.found, UpdateState.ready}.contains(app.updates.state)
+                  ? Container(
+                      width: 10,
+                      height: 10,
+                      decoration: BoxDecoration(color: ink.accent, shape: BoxShape.circle),
+                    )
+                  : null,
+              onTap: () => Navigator.push(context, page<void>(const UpdatesPage())),
+            ),
+            Line(
               icon: Icons.shield_rounded,
               title: 'What it does with your cards',
               onTap: () => sheet<void>(
@@ -158,7 +173,7 @@ class SettingsTab extends StatelessWidget {
                     Text('Your cards stay here', style: Theme.of(context).textTheme.headlineSmall),
                     const SizedBox(height: 12),
                     for (final t in const [
-                      'Tessera has no account and no server. What it reads stays on this phone. It goes online only when a job of yours calls a web address.',
+                      'Tessera has no account and no server. What it reads stays on this phone. It goes online only when a job of yours calls a web address, and to ask GitHub for a new version of itself. You can switch that off.',
                       'It reads what a card tells anyone who asks. It does not break keys, and it cannot copy a bank, travel or access card.',
                       'Many bank cards show a new serial number each time. To know yours again, Tessera turns its number into a fingerprint that cannot be turned back. The number is never shown or stored.',
                     ])

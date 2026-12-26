@@ -4,6 +4,7 @@ import android.nfc.FormatException
 import android.nfc.NdefMessage
 import android.nfc.Tag
 import android.nfc.TagLostException
+import android.nfc.tech.IsoDep
 import android.nfc.tech.Ndef
 import android.nfc.tech.NdefFormatable
 import java.io.IOException
@@ -12,7 +13,11 @@ import java.io.IOException
 object TagWriter {
     class Refused(val why: String) : Exception(why)
 
-    fun write(tag: Tag, bytes: ByteArray, lock: Boolean): Map<String, Any?> = answer {
+    /**
+     * [only] is the serial number of the one card that is meant, and [area] allows to add an area to an old card.
+     */
+    fun write(tag: Tag, bytes: ByteArray, lock: Boolean, only: String?, area: Boolean): Map<String, Any?> = answer {
+        if (only != null && tag.id.hex() != only) throw Refused("other")
         val message = NdefMessage(bytes)
         val ndef = Ndef.get(tag)
         if (ndef != null) {
@@ -23,6 +28,13 @@ object TagWriter {
                 ndef.writeNdefMessage(message)
                 if (ndef.ndefMessage != message) throw Refused("verify")
                 if (lock && !ndef.makeReadOnly()) throw Refused("nolock")
+            }
+        } else if (area && IsoDep.get(tag) != null) {
+            if (lock) throw Refused("nolock")
+            val card = IsoDep.get(tag)
+            use(card) {
+                card.timeout = 2000
+                Desfire(card::transceive).write(bytes)
             }
         } else {
             val blank = NdefFormatable.get(tag) ?: throw Refused("unsupported")
@@ -52,6 +64,8 @@ object TagWriter {
     private inline fun answer(block: () -> Map<String, Any?>): Map<String, Any?> = try {
         block() + ("ok" to true)
     } catch (e: Refused) {
+        mapOf("ok" to false, "why" to e.why)
+    } catch (e: Desfire.Refused) {
         mapOf("ok" to false, "why" to e.why)
     } catch (e: TagLostException) {
         mapOf("ok" to false, "why" to "lost")

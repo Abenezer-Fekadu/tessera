@@ -7,6 +7,7 @@ import 'package:tessera/core/app.dart';
 import 'package:tessera/core/card.dart';
 import 'package:tessera/core/model.dart';
 import 'package:tessera/core/phone.dart';
+import 'package:tessera/core/updates.dart';
 import 'package:tessera/main.dart';
 import 'package:tessera/screens/make.dart';
 import 'package:tessera/screens/settings.dart';
@@ -344,6 +345,170 @@ void main() {
     expect(find.text('Lock it for good?'), findsOneWidget);
     await w.tap('Cancel');
     expect(w.calls.where((c) => c.method == 'order'), isEmpty);
+  });
+
+  both('the free memory of an old card: asked first, then only that card', (t) async {
+    final w = World(t);
+    await w.start();
+    await w.touch(openCard);
+    await w.picture('phone-room');
+    await w.tap('Use its free memory');
+    expect(find.text('Use the free memory?'), findsOneWidget);
+    await w.tap('Go on');
+    await w.picture('phone-put');
+    await w.tap('Text');
+    await t.enterText(find.byType(TextField).first, 'If found, call me');
+    await w.settle();
+    expect(find.text('Lock after writing'), findsNothing);
+    await w.tap('Write on this card');
+    final order = w.calls.lastWhere((c) => c.method == 'order').arguments as Map;
+    expect((order['only'], order['area'], order['lock']), (openCard['id'], true, false));
+    w.app.phone.handle(const MethodCall('written', {'ok': false, 'why': 'other'}));
+    await w.settle();
+    expect(find.text('That is another card'), findsOneWidget);
+    await w.tap('Cancel');
+  });
+
+  both('a bank card: what it cannot do, and what it can', (t) async {
+    final w = World(t);
+    await w.start();
+    await w.touch(closedBank);
+    await t.scrollUntilVisible(find.text('Only the bank can change it'), 120, scrollable: find.byType(Scrollable).hitTestable().first);
+    await w.settle();
+    await w.picture('phone-bank-chip');
+    await t.drag(find.byType(ListView).hitTestable().last, const Offset(0, 2000));
+    await w.settle();
+    await w.tap('Give it a job');
+    await w.picture('phone-bank-job');
+    await w.tap('Its bank');
+    await w.picture('phone-banks');
+    await t.enterText(find.byType(TextField).first, 'awa');
+    await w.settle();
+    await w.tap('Awash Bank');
+    await w.tap('Awash menu');
+    expect(find.text('Dial *901#'), findsOneWidget);
+    await w.label('Back');
+    final card = w.app.cards.single;
+    expect((card.name, card.bank, card.bankCode), ('Awash', 'awash', '*901#'));
+    await w.touch(closedBank, outside: true);
+    expect(w.acts, ['call']);
+    expect((w.calls.lastWhere((c) => c.method == 'act').arguments as Map)['with'], {'number': '*901#'});
+  });
+
+  both('a bank is set up by hand: its code, its app, by touch', (t) async {
+    final w = World(t);
+    w.answers['apps'] = [
+      {'package': 'et.zemen', 'name': 'Zemen Mobile', 'icon': null},
+    ];
+    final c = w.card(closedBank, 'My old one');
+    await w.start();
+    await w.touch(closedBank);
+    await w.tap('Which bank is it from?');
+    await t.enterText(find.byType(TextField).first, 'zemen');
+    await w.settle();
+    await w.tap('Zemen Bank');
+    expect((c.name, c.bankCode), ('My old one', ''));
+    await w.tap('Add its code');
+    await t.enterText(find.byType(TextField).first, 'hello');
+    await w.settle();
+    await w.tap('Save');
+    expect(c.bankCode, '');
+    await t.enterText(find.byType(TextField).first, '*123#');
+    await w.settle();
+    await w.tap('Save');
+    await w.tap('Choose its app');
+    await w.tap('Zemen Mobile');
+    await w.picture('phone-bank-set');
+    await w.tap('Zemen menu by touch');
+    expect(c.job.single.with_, {'number': '*123#'});
+    await w.tap('Zemen app by touch');
+    expect(c.job.single.with_, {'package': 'et.zemen', 'name': 'Zemen Mobile'});
+    final again = SavedCard.fromJson(c.toJson());
+    expect((again.bank, again.bankCode, again.bankApp), ('zemen', '*123#', c.bankApp));
+    await t.pump(const Duration(seconds: 5));
+    await w.settle();
+  });
+
+  both('updates: found, fetched, installed', (t) async {
+    final w = World(t);
+    await w.start();
+    final u = w.app.updates;
+    w.app.phone
+      ..version = '1.1.0'
+      ..build = 3
+      ..cache = '/nowhere';
+    await w.label('Settings');
+    await w.tap('Updates');
+    await w.picture('phone-updates');
+    u
+      ..next = Release(version: '1.2.0', notes: const ['Something new'], date: DateTime(2026, 12, 25), size: 34000000)
+      ..state = UpdateState.found;
+    w.app.changed();
+    await w.settle();
+    expect(find.text('1.2.0 is there, 34 MB'), findsWidgets);
+    expect(find.text('Something new'), findsOneWidget);
+    u
+      ..state = UpdateState.loading
+      ..progress = .4;
+    w.app.changed();
+    await w.settle();
+    await w.picture('phone-updates-loading');
+    u.state = UpdateState.ready;
+    w.app.changed();
+    await w.settle();
+    w.answers['install'] = 'permission';
+    await w.tap('Install');
+    expect(find.textContaining('Allow Tessera to install'), findsWidgets);
+    w.answers['install'] = null;
+    await w.tap('Install');
+    expect((w.calls.last.method, (w.calls.last.arguments as Map)['quietly']), ('install', false));
+    w.app.phone.handle(const MethodCall('installed', ''));
+    await w.settle();
+    expect(find.text('Install'), findsOneWidget);
+    await w.label('Back');
+    await w.label('Touch');
+    await w.picture('phone-touch-update');
+    expect(find.text('Tessera 1.2.0'), findsOneWidget);
+    // Nobody is disturbed: Android is only asked for what it does without a question.
+    w.app.left();
+    expect((w.calls.last.method, (w.calls.last.arguments as Map)['quietly']), ('install', true));
+    w.calls.clear();
+    w.app.settings.autoUpdate = false;
+    w.app.left();
+    expect(w.calls, isEmpty);
+  });
+
+  both('counting, saying and showing', (t) async {
+    final w = World(t);
+    final c = w.card(swiss, 'Pills')
+      ..job = [
+        Step('count'),
+        Step('say', {'text': 'Number {count} today'}),
+        Step('show', {'text': 'With water, after food'}),
+      ];
+    await w.start();
+    await w.touch(swiss, outside: true);
+    expect((w.calls.lastWhere((c) => c.method == 'act').arguments as Map)['with'], {'text': 'Number 1 today'});
+    expect(find.text('Counted. 1 today'), findsOneWidget);
+    expect(find.text('Said “Number 1 today”'), findsOneWidget);
+    // A note stays until it is closed.
+    await t.pump(const Duration(seconds: 4));
+    await w.settle();
+    expect(find.text('With water, after food'), findsOneWidget);
+    await w.picture('phone-note');
+    await w.tap('See the card');
+    expect(find.text('Counted'), findsOneWidget);
+    await w.picture('phone-counted');
+    expect(c.counts, hasLength(1));
+  });
+
+  both('silent cards are explained', (t) async {
+    final w = World(t);
+    await w.start();
+    await w.tap('Nothing happens?');
+    await w.picture('phone-help');
+    expect(find.textContaining('four waves'), findsOneWidget);
+    await w.tap('Close');
   });
 
   both('sharing makes the phone a tag, and only until it is closed', (t) async {

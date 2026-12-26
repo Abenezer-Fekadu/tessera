@@ -5,6 +5,10 @@ import 'purse.dart';
 /// What sort of thing a card is, in the words of someone who holds it.
 enum Kind { tag, transit, bank, access, chip }
 
+/// yes: it takes messages. room: it is someone else's card, with memory left that anyone may use. locked: it had a
+/// message and was locked. never: only whoever issued it can change it.
+enum Change { yes, room, locked, never }
+
 /// One reading of a card. Only the raw answers are kept, so a later version can understand an old reading better.
 class CardRead {
   CardRead(this.raw, this.time) {
@@ -29,6 +33,16 @@ class CardRead {
   Map? get bank => raw['bank'] as Map?;
   bool get writable => ndef?['writable'] == true || raw['formatable'] == true;
   bool get locked => ndef != null && ndef!['writable'] != true;
+  Map? get _desfire => raw['desfire'] as Map?;
+
+  /// Whether something of one's own can be put on it, going by what the card itself says.
+  Change get change {
+    if (writable) return Change.yes;
+    if (ndef != null) return Change.locked;
+    if ((_desfire?['room'] as int? ?? 0) >= 256) return Change.room;
+    return Change.never;
+  }
+
   int? get room => ndef?['max'] as int?;
 
   late final List<int> message = switch (ndef?['raw']) {
@@ -195,6 +209,7 @@ class CardRead {
         ('Can be written', 'Yes, after formatting'),
       if (classic?['open'] != null) ('Sectors on factory keys', '${classic!['open']} of ${classic['sectors']}'),
       if (raw['desfire'] case {'apps': final List apps}) ('Applications', apps.isEmpty ? 'None listed' : apps.map((a) => pairs(a as String, '')).join(', ')),
+      if (_desfire?['room'] case final int n) ('Free for anyone', '$n bytes'),
       if (raw['felica'] case final List systems when systems.isNotEmpty)
         ('Systems', systems.map((s) => ((s as Map)['code'] as int).toRadixString(16).padLeft(4, '0').toUpperCase()).join(', ')),
       ('Radio', radio.join(', ')),

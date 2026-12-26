@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tessera/core/app.dart';
+import 'package:tessera/core/banks.dart';
 import 'package:tessera/core/bytes.dart';
 import 'package:tessera/core/card.dart';
 import 'package:tessera/core/model.dart';
@@ -11,6 +12,7 @@ import 'package:tessera/core/phone.dart';
 import 'package:tessera/core/purse.dart';
 import 'package:tessera/core/runner.dart';
 import 'package:tessera/core/store.dart';
+import 'package:tessera/core/updates.dart';
 
 import 'samples.dart';
 
@@ -33,6 +35,18 @@ void main() {
       expect(trip('app', {'package': 'org.x'}).data['package'], 'org.x');
       final c = trip('contact', {'name': 'Ada Maria Keller', 'phone': '+41', 'email': 'a@b.ch', 'company': 'Uhren; Söhne, AG', 'site': 'b.ch'});
       expect(c.data, {'name': 'Ada Maria Keller', 'phone': '+41', 'email': 'a@b.ch', 'company': 'Uhren; Söhne, AG', 'site': 'https://b.ch'});
+    });
+
+    test('chats, by name and by number', () {
+      expect(chatAddress('telegram', '@some_name', ''), 'https://t.me/some_name');
+      expect(chatAddress('telegram', 't.me/some_name', 'Hi & bye'), 'https://t.me/some_name?text=Hi%20%26%20bye');
+      expect(chatAddress('telegram', '+251 91 123 4567', ''), 'https://t.me/+251911234567');
+      expect(chatAddress('whatsapp', '00251-91-123-4567', 'Selam'), 'https://wa.me/251911234567?text=Selam');
+      // Without its country a number would open a stranger's chat.
+      expect(chatAddress('whatsapp', '0911234567', ''), isNull);
+      expect(chatAddress('telegram', '0911234567', ''), isNull);
+      expect(chatAddress('whatsapp', 'some_name', ''), isNull);
+      expect(trip('chat', {'app': 'telegram', 'to': 'some_name'}).data['url'], 'https://t.me/some_name');
     });
 
     test('what is not complete is not written', () {
@@ -184,6 +198,21 @@ void main() {
       expect(RegExp(r'\d{14,19}').hasMatch(read(closedBank).toJson()['raw'].toString()), isFalse);
     });
 
+    test('say whether anything can be put on them', () {
+      Change of(Map m) => CardRead(m, DateTime(2026)).change;
+      expect(of(ntag), Change.yes);
+      expect(
+        of({
+          ...ntag,
+          'ndef': {...ntag['ndef'] as Map, 'writable': false},
+        }),
+        Change.locked,
+      );
+      expect(of(swiss), Change.never);
+      expect(of(openCard), Change.room);
+      expect(of(closedBank), Change.never);
+    });
+
     test('survive being stored', () {
       final back = CardRead.fromJson(read(ntag).toJson());
       expect((back.title, back.items.first.data['url'], back.memory.length), ('sbb.ch', 'https://sbb.ch', read(ntag).memory.length));
@@ -229,6 +258,17 @@ void main() {
       await r.run(Step('clock'), c, DateTime(2026, 1, 2, 2));
       expect(c.worked(DateTime(2026, 1, 2), DateTime(2026, 1, 3), DateTime(2026, 1, 5)), const Duration(hours: 2));
       expect(AppModel.shiftsCsv(c), 'start,end,hours\r\n2026-01-01 22:00,2026-01-02 02:00,4.00');
+    });
+
+    test('counts, and says how many', () async {
+      final c = SavedCard(key: 'k', name: 'Pills', read: CardRead(swiss, DateTime(2026)), added: DateTime(2026));
+      final runner = Runner(Phone());
+      await runner.run(Step('count'), c, DateTime(2026, 12, 25, 23, 59));
+      await runner.run(Step('count'), c, DateTime(2026, 12, 26, 8));
+      await runner.run(Step('count'), c, DateTime(2026, 12, 26, 9, 5));
+      expect(Runner.fill('{card}: {count} at {time}', c, DateTime(2026, 12, 26, 9, 5)), 'Pills: 2 at 9:05');
+      expect(SavedCard.fromJson(c.toJson()).counts, c.counts);
+      expect(SavedCard.fromJson(c.toJson()..remove('counts')).counts, isEmpty);
     });
 
     test('a web address is really called', () async {
@@ -290,6 +330,99 @@ void main() {
       a.setting((s) => s.history = false);
       a.touched(a_(ntag));
       expect(a.history, isEmpty);
+    });
+  });
+
+  group('updates', () {
+    late HttpServer server;
+    late Directory dir;
+    var status = 200, cut = false;
+    final file = List.generate(200000, (i) => i % 251);
+    var tag = 'v1.10.0';
+    setUp(() async {
+      status = 200;
+      cut = false;
+      tag = 'v1.10.0';
+      dir = await Directory.systemTemp.createTemp('tessera');
+      server = await HttpServer.bind('127.0.0.1', 0);
+      server.listen((r) async {
+        r.response.statusCode = status;
+        if (r.uri.path == '/app') {
+          r.response.add(cut ? file.sublist(0, 9000) : file);
+        } else {
+          expect(r.uri.path, '/repos/${Updates.repo}/releases/latest');
+          r.response.write(
+            '{"tag_name":"$tag","body":"Hi\\n\\n- **One** thing\\n- Two","published_at":"2026-12-26T10:00:00Z","assets":[{"name":"notes.txt"},'
+            '{"name":"tessera.apk","size":${file.length},"digest":"sha256:ab12","browser_download_url":"http://127.0.0.1:${server.port}/app"}]}',
+          );
+        }
+        await r.response.close();
+      });
+    });
+    tearDown(() async {
+      await server.close(force: true);
+      await dir.delete(recursive: true);
+    });
+    Updates make() => Updates(
+      Phone()
+        ..version = '1.9.3'
+        ..cache = dir.path,
+      api: 'http://127.0.0.1:${server.port}',
+    );
+
+    test('are found, fetched whole, and still there the next time', () async {
+      await HttpOverrides.runWithHttpOverrides(() async {
+        final u = make();
+        expect(await u.look(), isTrue);
+        expect((u.state, u.next!.version, u.next!.sha), (UpdateState.found, '1.10.0', 'ab12'));
+        expect(u.next!.notes, ['One thing', 'Two']);
+        await u.load();
+        expect(u.state, UpdateState.ready);
+        expect(File('${dir.path}/updates/1.10.0.apk').readAsBytesSync(), file);
+        final later = make();
+        await later.look();
+        expect(later.state, UpdateState.ready);
+      }, _Real());
+    });
+
+    test('say what went wrong', () async {
+      await HttpOverrides.runWithHttpOverrides(() async {
+        final u = make();
+        tag = 'v1.9.3';
+        await u.look();
+        expect(u.state, UpdateState.current);
+        tag = 'v1.10.0';
+        await u.look();
+        cut = true;
+        await u.load();
+        expect((u.state, u.why), (UpdateState.failed, 'offline'));
+        expect(File('${dir.path}/updates/1.10.0.apk').existsSync(), isFalse);
+        status = 404;
+        expect(await u.look(), isFalse);
+        expect(u.why, 'private');
+        status = 403;
+        await u.look();
+        expect(u.why, 'busy');
+      }, _Real());
+    });
+
+    test('compare as versions, and the changes are read', () {
+      expect(newer('1.10.0', '1.9.9'), isTrue);
+      expect(newer('1.1.0', '1.1.0'), isFalse);
+      expect(newer('1.0.9', '1.1.0'), isFalse);
+      final all = readChanges(File('CHANGELOG.md').readAsStringSync());
+      final version = RegExp(r'^version: ([\d.]+)', multiLine: true).firstMatch(File('pubspec.yaml').readAsStringSync())![1];
+      expect(all.first.version, version, reason: 'The newest version has its notes');
+      expect(all.every((r) => r.notes.isNotEmpty), isTrue);
+    });
+
+    test('the banks are told apart, and their codes can be dialled', () {
+      expect({for (final b in banks) b.id}.length, banks.length);
+      for (final b in banks) {
+        expect(b.code.isEmpty || isCode(b.code), isTrue, reason: b.name);
+      }
+      expect(['*901*1#', '8980', '+251911234567'].every(isCode), isTrue);
+      expect(['*901', 'hello', '#', '*#06#'].any(isCode), isFalse);
     });
   });
 

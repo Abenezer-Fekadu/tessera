@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -7,14 +8,19 @@ import 'model.dart';
 import 'phone.dart';
 import 'runner.dart';
 import 'store.dart';
+import 'updates.dart';
 
 /// Everything the app knows, and the only place that changes it.
 class AppModel extends ChangeNotifier {
-  AppModel(this.phone, {DateTime Function()? clock}) : now = clock ?? DateTime.now;
+  AppModel(this.phone, {DateTime Function()? clock}) : now = clock ?? DateTime.now {
+    updates.addListener(notifyListeners);
+    phone.onInstalled = updates.ended;
+  }
 
   final Phone phone;
   final DateTime Function() now;
   late final runner = Runner(phone);
+  late final updates = Updates(phone);
   late Store _store = Store(null);
   Settings settings = Settings();
   List<SavedCard> cards = [];
@@ -28,7 +34,27 @@ class AppModel extends ChangeNotifier {
     await tellPhone();
     phone.states.listen((_) => notifyListeners());
     await shown?.call();
+    unawaited(dailyUpdate());
   });
+
+  Future<void> lookForUpdate() async {
+    if (!await updates.look()) return;
+    settings.looked = now();
+    changed();
+  }
+
+  /// Once a day, and only as far as the settings allow.
+  Future<void> dailyUpdate() async {
+    final last = settings.looked;
+    if (!settings.seek || phone.version.isEmpty || last != null && now().difference(last).inHours.abs() < 20 && updates.state == UpdateState.current) return;
+    if (last == null || now().difference(last).inHours.abs() >= 20) await lookForUpdate();
+    if (settings.autoUpdate && updates.state == UpdateState.found && await phone.call<bool>('wifi') == true) await updates.load();
+  }
+
+  /// The app went behind another one, so nobody is disturbed by a new version.
+  void left() {
+    if (settings.autoUpdate && updates.state == UpdateState.ready) updates.install(quietly: true);
+  }
 
   void _take(Map<String, dynamic> j) {
     // Read everything before keeping anything: a file with a fault in the middle changes nothing.

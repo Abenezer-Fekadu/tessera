@@ -122,33 +122,19 @@ class CardReader(private val tag: Tag, private val deep: Boolean, private val sa
     }
 
     private fun desfire(card: IsoDep): Boolean {
-        val version = native(card, 0x60) ?: return false
-        val apps = native(card, 0x6a) ?: ByteArray(0)
+        val chip = Desfire(card::transceive)
+        val version = chip.ask(0x60) ?: return false
+        val apps = chip.ask(0x6a) ?: ByteArray(0)
         val ids = apps.toList().chunked(3).filter { it.size == 3 }.map { it.toByteArray().hex() }
         val files = HashMap<String, String>()
         for ((app, numbers) in OPEN_FILES) {
-            if (app !in ids || native(card, 0x5a, app.bytes()) == null) continue
-            for (n in numbers) native(card, 0xbd, byteArrayOf(n.toByte(), 0, 0, 0, 0, 0, 0))?.let { files["$app/$n"] = it.hex() }
+            if (app !in ids || chip.ask(0x5a, app.bytes()) == null) continue
+            for (n in numbers) chip.ask(0xbd, byteArrayOf(n.toByte(), 0, 0, 0, 0, 0, 0))?.let { files["$app/$n"] = it.hex() }
         }
-        out["desfire"] = mapOf("version" to version.hex(), "apps" to ids, "files" to files)
+        val told = mapOf("version" to version.hex(), "apps" to ids, "files" to files)
+        out["desfire"] = told
+        out["desfire"] = told + ("room" to chip.room())
         return true
-    }
-
-    /** A DESFire command in its ISO wrapping, with the frames that follow. Null when the card says no. */
-    private fun native(card: IsoDep, command: Int, data: ByteArray = ByteArray(0)): ByteArray? {
-        var all = ByteArray(0)
-        var apdu = byteArrayOf(0x90.toByte(), command.toByte(), 0, 0) + (if (data.isEmpty()) data else byteArrayOf(data.size.toByte()) + data) + 0
-        for (frame in 0..200) {
-            val r = card.transceive(apdu)
-            if (r.size < 2 || r[r.size - 2] != 0x91.toByte()) return null
-            all += r.copyOf(r.size - 2)
-            when (r.last().toInt() and 0xff) {
-                0x00 -> return all
-                0xaf -> apdu = byteArrayOf(0x90.toByte(), 0xaf.toByte(), 0, 0, 0)
-                else -> return null
-            }
-        }
-        return null
     }
 
     /**

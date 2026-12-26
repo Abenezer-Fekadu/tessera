@@ -16,6 +16,7 @@ import android.os.Build
 import android.provider.AlarmClock
 import android.provider.ContactsContract
 import android.provider.Settings
+import android.speech.tts.TextToSpeech
 import android.view.KeyEvent
 import androidx.core.graphics.drawable.toBitmap
 import java.io.ByteArrayOutputStream
@@ -26,6 +27,9 @@ class Actions(private val activity: Activity) {
     private val camera = activity.getSystemService(Context.CAMERA_SERVICE) as CameraManager
     private val notices = activity.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
     private var lit = false
+    private var voice: TextToSpeech? = null
+    @Volatile private var canSpeak = false
+    @Volatile private var toSay: String? = null
     private val torch = object : CameraManager.TorchCallback() {
         override fun onTorchModeChanged(id: String, enabled: Boolean) { if (id == lamp()) lit = enabled }
     }
@@ -35,6 +39,8 @@ class Actions(private val activity: Activity) {
     }
 
     fun close() {
+        voice?.shutdown()
+        voice = null
         runCatching { camera.unregisterTorchCallback(torch) }
     }
 
@@ -90,10 +96,15 @@ class Actions(private val activity: Activity) {
                 audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, key))
                 null
             }
+            "say" -> speak(text("text"))
             "wifi" -> wifi(text("name"), text("password"), text("security"))
             "settings" -> start(Intent(when (text("page")) {
                 "bluetooth" -> Settings.ACTION_BLUETOOTH_SETTINGS
                 "display" -> Settings.ACTION_DISPLAY_SETTINGS
+                "nfc" -> Settings.ACTION_NFC_SETTINGS
+                "mobile" -> Settings.ACTION_NETWORK_OPERATOR_SETTINGS
+                "airplane" -> Settings.ACTION_AIRPLANE_MODE_SETTINGS
+                "sound" -> Settings.ACTION_SOUND_SETTINGS
                 "battery" -> Intent.ACTION_POWER_USAGE_SUMMARY
                 "location" -> Settings.ACTION_LOCATION_SOURCE_SETTINGS
                 "wifi" -> if (Build.VERSION.SDK_INT >= 29) Settings.Panel.ACTION_INTERNET_CONNECTIVITY else Settings.ACTION_WIFI_SETTINGS
@@ -119,6 +130,22 @@ class Actions(private val activity: Activity) {
 
     private fun start(intent: Intent): String? {
         activity.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        return null
+    }
+
+    private fun speak(text: String): String? {
+        val now = voice
+        if (now != null && canSpeak) return if (now.speak(text, TextToSpeech.QUEUE_FLUSH, null, "tessera") == TextToSpeech.SUCCESS) null else "failed"
+        if (activity.packageManager.queryIntentServices(Intent(TextToSpeech.Engine.INTENT_ACTION_TTS_SERVICE), 0).isEmpty()) return "missing"
+        toSay = text
+        // The voice takes a moment to wake up the first time, and then says what is waiting.
+        if (now == null) voice = TextToSpeech(activity.applicationContext) { status ->
+            activity.runOnUiThread {
+                canSpeak = status == TextToSpeech.SUCCESS
+                if (canSpeak) toSay?.let { voice?.speak(it, TextToSpeech.QUEUE_FLUSH, null, "tessera") } else voice = null
+                toSay = null
+            }
+        }
         return null
     }
 

@@ -291,6 +291,19 @@ String webAddress(String s) {
   return t.isEmpty || RegExp(r'^[a-zA-Z][a-zA-Z0-9+.-]*:(?!\d)').hasMatch(t) ? t : 'https://$t';
 }
 
+/// A page that opens a conversation in Telegram or WhatsApp. Telegram takes a name or a number, WhatsApp only a number
+/// with its country in front.
+String? chatAddress(String app, String to, String text) {
+  final t = to.trim().replaceFirst(RegExp(r'^(https?://)?(t\.me|wa\.me)/'), '');
+  final digits = t.replaceAll(RegExp(r'\D'), '').replaceFirst(RegExp('^00'), '');
+  final number = RegExp(r'^\+?[\d\s()./-]+$').hasMatch(t) && digits.length >= 8 && !t.startsWith(RegExp('0(?!0)'));
+  final said = text.trim().isEmpty ? '' : '?text=${Uri.encodeComponent(text.trim())}';
+  if (app == 'whatsapp') return number ? 'https://wa.me/$digits$said' : null;
+  if (number) return 'https://t.me/+$digits$said';
+  final name = t.replaceFirst('@', '');
+  return RegExp(r'^[a-zA-Z]\w{3,31}$').hasMatch(name) ? 'https://t.me/$name$said' : null;
+}
+
 /// The record for what was filled in under Make. Null while something that is needed is missing.
 Record? recordFor(String kind, Map<String, String> f) {
   String v(String k) => (f[k] ?? '').trim();
@@ -305,6 +318,10 @@ Record? recordFor(String kind, Map<String, String> f) {
     'message' =>
       v('number').isEmpty ? null : uriRecord('sms:${v('number').replaceAll(RegExp(r'[^\d+*#]'), '')}${v('text').isEmpty ? '' : '?body=${q(v('text'))}'}'),
     'map' => v('place').isEmpty ? null : uriRecord('geo:0,0?q=${q(v('place'))}'),
+    'chat' => switch (chatAddress(v('app'), v('to'), v('text'))) {
+      final String a => uriRecord(a),
+      _ => null,
+    },
     'app' => v('package').isEmpty ? null : appRecord(v('package')),
     _ => null,
   };

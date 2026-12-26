@@ -35,6 +35,12 @@ class Phone {
   String? dir;
   String version = '';
   int sdk = 0;
+  String? cache;
+  int build = 0;
+  DateTime? installed, updated;
+
+  /// How an install ended, when it did not work.
+  void Function(String how)? onInstalled;
 
   Future<T?> call<T>(String method, [Object? arguments]) async {
     try {
@@ -58,6 +64,11 @@ class Phone {
       canShare = me['share'] == true;
       version = me['version'] as String? ?? '';
       sdk = me['sdk'] as int;
+      cache = me['cache'] as String?;
+      build = me['build'] as int? ?? 0;
+      DateTime? time(Object? ms) => ms is int ? DateTime.fromMillisecondsSinceEpoch(ms) : null;
+      installed = time(me['installed']);
+      updated = time(me['updated']);
     }
     await load();
     loaded = true;
@@ -77,6 +88,8 @@ class Phone {
         _cards.add((storable(m) as Map, outside));
       case 'written':
         _written.add(c.arguments as Map);
+      case 'installed':
+        onInstalled?.call(c.arguments as String);
       case 'shared':
         _shared.add(null);
     }

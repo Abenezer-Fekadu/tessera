@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../core/card.dart';
 import '../core/ndef.dart';
 import '../ui/fields.dart';
 import '../ui/mosaic.dart';
@@ -12,30 +13,60 @@ import '../ui/theme.dart';
 import 'order.dart';
 import 'shell.dart';
 
-class _Kind {
-  const _Kind(this.kind, this.name, this.about, this.fields);
+class MakeKind {
+  const MakeKind(this.kind, this.name, this.about, this.fields);
   final String kind, name, about;
   final List<Field> fields;
 }
 
 const _number = Field('number', 'Number', keyboard: TextInputType.phone, needed: true);
 const _kinds = [
-  _Kind('link', 'Page', 'Opens a web page', [Field('url', 'Address', hint: 'example.org', keyboard: TextInputType.url)]),
-  _Kind('wifi', 'Wi-Fi', 'Guests touch it to join', [Field('name', 'Network'), Field('password', 'Password', hint: '8 letters or more, or empty')]),
-  _Kind('contact', 'Contact', 'Your card, without paper', [
+  MakeKind('link', 'Page', 'Opens a web page', [Field('url', 'Address', hint: 'example.org', keyboard: TextInputType.url)]),
+  MakeKind('wifi', 'Wi-Fi', 'Guests touch it to join', [Field('name', 'Network'), Field('password', 'Password', hint: '8 letters or more, or empty')]),
+  MakeKind('contact', 'Contact', 'Your card, without paper', [
     Field('name', 'Name'),
     Field('phone', 'Phone', keyboard: TextInputType.phone),
     Field('email', 'Email', keyboard: TextInputType.emailAddress),
     Field('company', 'Company'),
     Field('site', 'Web page', keyboard: TextInputType.url),
   ]),
-  _Kind('text', 'Text', 'A note on a thing', [Field('text', 'Text', lines: 4)]),
-  _Kind('call', 'Call', 'Dials a number', [_number]),
-  _Kind('message', 'Message', 'A text ready to send', [_number, Field('text', 'Message', lines: 3)]),
-  _Kind('mail', 'Email', 'Starts an email', [Field('to', 'To', keyboard: TextInputType.emailAddress), Field('subject', 'Subject')]),
-  _Kind('map', 'Place', 'Opens the map', [Field('place', 'Place or address')]),
-  _Kind('app', 'App', 'Opens an app', []),
+  MakeKind('text', 'Text', 'A note on a thing', [Field('text', 'Text', lines: 4)]),
+  MakeKind('call', 'Call', 'Dials a number', [_number]),
+  MakeKind('message', 'Message', 'A text ready to send', [_number, Field('text', 'Message', lines: 3)]),
+  MakeKind('mail', 'Email', 'Starts an email', [Field('to', 'To', keyboard: TextInputType.emailAddress), Field('subject', 'Subject')]),
+  MakeKind('map', 'Place', 'Opens the map', [Field('place', 'Place or address')]),
+  MakeKind('app', 'App', 'Opens an app', []),
+  MakeKind('chat', 'Chat', 'Opens a conversation with you', [
+    Field('app', 'App', options: chatApps),
+    Field('to', 'Name or number', hint: '+251 91 123 4567'),
+    Field('text', 'First message', lines: 2),
+  ]),
 ];
+
+/// Chooses what goes on one card, and writes it.
+class PutPage extends StatelessWidget {
+  const PutPage(this.card, {super.key});
+  final CardRead card;
+
+  @override
+  Widget build(BuildContext context) => Frame(
+    children: [
+      Text('What goes on it?', style: Theme.of(context).textTheme.headlineMedium),
+      const SizedBox(height: 18),
+      Panel(
+        children: [
+          for (final k in _kinds)
+            Line(
+              icon: itemIcons[k.kind],
+              title: k.name,
+              detail: k.about,
+              onTap: () => Navigator.push(context, page<void>(MakePage(k, card: card))),
+            ),
+        ],
+      ),
+    ],
+  );
+}
 
 class MakeTab extends StatelessWidget {
   const MakeTab({super.key});
@@ -74,7 +105,7 @@ class MakeTab extends StatelessWidget {
                   Rise(
                     order: i,
                     child: Press(
-                      onTap: () => Navigator.push(context, page<void>(_MakePage(k))),
+                      onTap: () => Navigator.push(context, page<void>(MakePage(k))),
                       child: Container(
                         width: w,
                         constraints: BoxConstraints(minHeight: w * .92),
@@ -129,17 +160,25 @@ class MakeTab extends StatelessWidget {
   }
 }
 
-class _MakePage extends StatefulWidget {
-  const _MakePage(this.kind);
-  final _Kind kind;
+class MakePage extends StatefulWidget {
+  const MakePage(this.kind, {super.key, this.card});
+  final MakeKind kind;
+
+  /// The one card it is for, when it was chosen from its page.
+  final CardRead? card;
 
   @override
-  State<_MakePage> createState() => _MakePageState();
+  State<MakePage> createState() => _MakePageState();
 }
 
-class _MakePageState extends State<_MakePage> {
-  final _values = <String, dynamic>{};
+class _MakePageState extends State<MakePage> {
+  late final _values = <String, dynamic>{
+    for (final f in widget.kind.fields)
+      if (f.options != null) f.key: f.options!.first.$1,
+  };
   bool _lock = false, _several = false;
+
+  bool get room => widget.card?.change == Change.room;
 
   Uint8List? get _bytes {
     final r = recordFor(widget.kind.kind, {for (final e in _values.entries) e.key: '${e.value}'});
@@ -158,7 +197,19 @@ class _MakePageState extends State<_MakePage> {
       return;
     }
     if (!mounted) return;
-    final n = await orderSheet(context, title: 'Ready to write', done: _lock ? 'Written and locked' : 'Written', bytes: bytes, lock: _lock, again: _several);
+    final card = widget.card;
+    // A serial number that changes cannot say which card it is.
+    final only = card != null && card.key == 'id:${card.id}' ? card.id : null;
+    final n = await orderSheet(
+      context,
+      title: 'Ready to write',
+      done: _lock ? 'Written and locked' : 'Written',
+      bytes: bytes,
+      lock: _lock,
+      again: _several,
+      only: only,
+      area: room,
+    );
     if (n > 1 && mounted) say(context, '$n tags written');
   }
 
@@ -168,6 +219,7 @@ class _MakePageState extends State<_MakePage> {
     final ink = Tones.of(context);
     final text = Theme.of(context).textTheme;
     final bytes = _bytes;
+    final card = widget.card;
     // The room for a message on the three common stickers.
     final fits = bytes == null
         ? ''
@@ -217,19 +269,26 @@ class _MakePageState extends State<_MakePage> {
                 ),
         ),
         const SizedBox(height: 16),
-        Panel(
-          children: [
-            Toggle(title: 'Several in a row', detail: 'Keep writing the same on the next tag', value: _several, onChanged: (v) => setState(() => _several = v)),
-            Toggle(
-              title: 'Lock after writing',
-              detail: 'For tags in public places. Cannot be undone',
-              value: _lock,
-              onChanged: (v) => setState(() => _lock = v),
-            ),
-          ],
-        ),
+        if (!room)
+          Panel(
+            children: [
+              if (widget.card == null)
+                Toggle(
+                  title: 'Several in a row',
+                  detail: 'Keep writing the same on the next tag',
+                  value: _several,
+                  onChanged: (v) => setState(() => _several = v),
+                ),
+              Toggle(
+                title: 'Lock after writing',
+                detail: 'For tags in public places. Cannot be undone',
+                value: _lock,
+                onChanged: (v) => setState(() => _lock = v),
+              ),
+            ],
+          ),
         const SizedBox(height: 18),
-        Button('Write to a tag', icon: Icons.nfc_rounded, onTap: bytes == null ? null : () => _write(bytes)),
+        Button(card == null ? 'Write to a tag' : 'Write on this card', icon: Icons.nfc_rounded, onTap: bytes == null ? null : () => _write(bytes)),
         if (app.phone.canShare) ...[
           const SizedBox(height: 10),
           Button(
