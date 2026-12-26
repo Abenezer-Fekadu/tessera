@@ -1,0 +1,31 @@
+name: tessera
+description: Reads NFC cards and tags, and gives old cards a new job.
+publish_to: none
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.8.0
+  flutter: 3.50.4
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.1.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/fonts/HankenGrotesk-OFL.txt
+    - assets/fonts/BricolageGrotesque-OFL.txt
+  fonts:
+    - family: Hanken
+      fonts:
+        - asset: assets/fonts/HankenGrotesk.ttf
+    - family: Bricolage
+      fonts:
+        - asset: assets/fonts/BricolageGrotesque.ttf

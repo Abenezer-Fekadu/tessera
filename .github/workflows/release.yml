@@ -1,0 +1,74 @@
+name: Check and release
+
+# Every push is tested. A new version in pubspec.yaml also makes a release with a signed APK.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version-file: pubspec.yaml
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+
+  release:
+    needs: test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HAS_KEY: ${{ secrets.TESSERA_KEYSTORE_BASE64 != '' && secrets.TESSERA_KEYSTORE_PASSWORD != '' }}
+        run: |
+          full=$(sed -n 's/^version: *//p' pubspec.yaml)
+          version=${full%%+*}
+          go=true
+          if gh release view "v$version" >/dev/null 2>&1; then
+            go=false
+          elif [ "$HAS_KEY" != true ]; then
+            go=false
+            echo "::warning::There is no signing key yet, so version $version was not released. Add the secrets TESSERA_KEYSTORE_BASE64 and TESSERA_KEYSTORE_PASSWORD, and run this again."
+          fi
+          { echo "version=$version"; echo "go=$go"; } >> "$GITHUB_OUTPUT"
+      - if: steps.plan.outputs.go == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - if: steps.plan.outputs.go == 'true'
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version-file: pubspec.yaml
+          cache: true
+      - if: steps.plan.outputs.go == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.plan.outputs.version }}
+          TESSERA_KEYSTORE: ${{ runner.temp }}/tessera.jks
+          TESSERA_KEYSTORE_BASE64: ${{ secrets.TESSERA_KEYSTORE_BASE64 }}
+          TESSERA_KEYSTORE_PASSWORD: ${{ secrets.TESSERA_KEYSTORE_PASSWORD }}
+        run: |
+          echo "$TESSERA_KEYSTORE_BASE64" | base64 -d > "$TESSERA_KEYSTORE"
+          flutter build apk --release --target-platform android-arm64,android-arm
+          (cd android && ./gradlew :app:testDebugUnitTest)
+          cp build/app/outputs/flutter-apk/app-release.apk "tessera-$VERSION.apk"
+          gh release create "v$VERSION" "tessera-$VERSION.apk" --title "Tessera $VERSION" --generate-notes --target "$GITHUB_SHA"
