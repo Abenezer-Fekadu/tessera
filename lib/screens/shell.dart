@@ -153,7 +153,6 @@ class _ShellState extends State<Shell> {
 
   @override
   Widget build(BuildContext context) {
-    final rest = still(context);
     final tabs = [const TouchTab(), WalletTab(onTouch: () => _go(0)), const MakeTab(), const SettingsTab()];
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: barsFor(Theme.of(context)),
@@ -167,32 +166,7 @@ class _ShellState extends State<Shell> {
               for (final (i, t) in tabs.indexed)
                 if (_seen.contains(i))
                   Positioned.fill(
-                    child: IgnorePointer(
-                      ignoring: i != _tab,
-                      child: ExcludeSemantics(
-                        excluding: i != _tab,
-                        child: TickerMode(
-                          enabled: i == _tab,
-                          child: AnimatedOpacity(
-                            opacity: i == _tab ? 1 : 0,
-                            duration: Duration(
-                              milliseconds: rest
-                                  ? 0
-                                  : i == _tab
-                                  ? 260
-                                  : 110,
-                            ),
-                            curve: Curves.easeOut, //
-                            child: AnimatedSlide(
-                              offset: i == _tab || rest ? Offset.zero : const Offset(0, .025),
-                              duration: Duration(milliseconds: i == _tab ? 460 : 110),
-                              curve: i == _tab ? spring : Curves.easeIn,
-                              child: t,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
+                    child: _Tab(on: i == _tab, child: t),
                   ),
               Positioned(
                 left: 0,
@@ -206,6 +180,82 @@ class _ShellState extends State<Shell> {
       ),
     );
   }
+}
+
+/// One of the four pages. The one that is left goes first and quickly, the next one comes after it, and what is not
+/// shown is not there at all: it is not drawn, takes no touches and stands still.
+class _Tab extends StatefulWidget {
+  const _Tab({required this.on, required this.child});
+  final bool on;
+  final Widget child;
+
+  @override
+  State<_Tab> createState() => _TabState();
+}
+
+class _TabState extends State<_Tab> with SingleTickerProviderStateMixin {
+  late final _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 480),
+    reverseDuration: const Duration(milliseconds: 90), //
+  );
+  late final _fade = CurvedAnimation(
+    parent: _c,
+    curve: const Interval(.19, .6, curve: Curves.easeOut),
+    reverseCurve: Curves.linear,
+  );
+  late final _rise = CurvedAnimation(
+    parent: _c,
+    curve: const Interval(.19, 1, curve: spring),
+    reverseCurve: const Threshold(0),
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _move();
+  }
+
+  @override
+  void didUpdateWidget(_Tab old) {
+    super.didUpdateWidget(old);
+    if (old.on != widget.on) _move();
+  }
+
+  void _move() {
+    if (still(context)) {
+      _c.value = widget.on ? 1 : 0;
+    } else {
+      widget.on ? _c.forward() : _c.reverse();
+    }
+  }
+
+  @override
+  void dispose() {
+    _fade.dispose();
+    _rise.dispose();
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: _c,
+    builder: (_, child) => Offstage(
+      offstage: !widget.on && _c.isDismissed,
+      child: Opacity(
+        opacity: _fade.value.clamp(0, 1),
+        child: Transform.translate(offset: Offset(0, 22 * (1 - _rise.value)), child: child),
+      ),
+    ),
+    child: IgnorePointer(
+      ignoring: !widget.on,
+      child: ExcludeSemantics(
+        excluding: !widget.on,
+        child: TickerMode(enabled: widget.on, child: widget.child),
+      ),
+    ),
+  );
 }
 
 class _Bar extends StatelessWidget {

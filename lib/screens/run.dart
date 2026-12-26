@@ -80,7 +80,7 @@ class _RunPageState extends State<RunPage> with SingleTickerProviderStateMixin {
     await Future.delayed(Duration(milliseconds: opened ? 500 : 1300));
     if (!mounted || !(ModalRoute.of(context)?.isCurrent ?? false)) return;
     if (widget.outside && widget.card.leave && !opened) await app.phone.call('leave');
-    if (mounted) Navigator.pop(context);
+    if (mounted && (ModalRoute.of(context)?.isCurrent ?? false)) Navigator.pop(context);
   }
 
   String _said(int i) {
